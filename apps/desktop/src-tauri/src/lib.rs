@@ -549,6 +549,16 @@ fn exit_app(app: tauri::AppHandle, state: State<'_, Arc<Inner>>) {
 }
 
 pub fn run() {
+    // Single-instance guard: if our loopback lock port is taken, another
+    // Tarkiz instance is already running — exit quietly instead of fighting
+    // over DB/port binds.
+    let instance_lock = match std::net::TcpListener::bind("127.0.0.1:17309") {
+        Ok(l) => Some(l),
+        Err(_) => {
+            eprintln!("[tarkiz] another instance is already running; exiting");
+            return;
+        }
+    };
     let base_dir = std::env::var("APPDATA")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
@@ -566,6 +576,7 @@ pub fn run() {
         .filter(|v| *v > now_ms());
 
     let inner = Arc::new(Inner {
+        _instance_lock: instance_lock,
         db: database,
         live: std::sync::Mutex::new(None),
         ext: std::sync::Mutex::new(state::ExtensionState::default()),

@@ -47,7 +47,7 @@ object Categories {
             p.contains("keyguard") || p.contains("permissioncontroller")
         ) return true
         val needles = listOf(
-            "adhan", "athaan", "muezzin", "prayer", "salah", "muslimpro", "athkar",
+            "adhan", "adan", "athaan", "muezzin", "prayer", "salah", "muslimpro", "athkar",
             "timer", "countdown", "stopwatch", "alarmclock", "clock",
             "fileexplorer", "fileexplorer", "documentsui", "filemanager", "miui.fileexplorer",
             "launcher", "home", "inputmethod", "systemui"
@@ -58,6 +58,19 @@ object Categories {
     private val labelCache = HashMap<String, String>()
 
     @Synchronized
+    /** Windows exe names (from segments synced from the desktop) that are never tracked. Mirrors categories.rs. */
+    fun isDefaultIgnoredExe(exeLower: String): Boolean {
+        val needles = listOf(
+            "tarkiz", "adhan", "adan.exe", "athaan", "muezzin", "prayer", "salah", "muslimpro",
+            "timer", "countdown", "explorer.exe", "searchhost", "searchapp",
+            "startmenuexperiencehost", "shellexperiencehost", "textinputhost", "lockapp",
+            "applicationframehost", "runtimebroker", "dwm.exe", "csrss", "fontdrvhost",
+            "sihost", "taskhostw", "winlogon", "userinit", "ctfmon", "smartscreen",
+            "securityhealth", "widgetservice", "widgets.exe",
+        )
+        return needles.any { exeLower.contains(it) }
+    }
+
     fun prettyName(ctx: Context, pkg: String): String {
         labelCache[pkg]?.let { return it }
         val name = try {

@@ -36,6 +36,10 @@ pub struct Discovered {
 }
 
 pub struct Inner {
+    /// Held for the process lifetime: a loopback bind acts as the
+    /// single-instance lock (a second launch exits immediately).
+    #[allow(dead_code)]
+    pub _instance_lock: Option<std::net::TcpListener>,
     pub db: Db,
     pub live: Mutex<Option<LiveState>>,
     pub ext: Mutex<ExtensionState>,
