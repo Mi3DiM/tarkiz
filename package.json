@@ -1,0 +1,16 @@
+{
+  "name": "tarkiz",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tarkiz (تركيز) — gentle focus & distraction awareness across Windows and Android",
+  "scripts": {
+    "web:install": "npm install --prefix apps/web",
+    "web:dev": "npm run dev --prefix apps/web",
+    "web:build": "npm run build --prefix apps/web",
+    "web:test": "npm run test --prefix apps/web",
+    "desktop:dev": "npm run tauri --prefix apps/desktop -- dev",
+    "desktop:build": "npm run tauri --prefix apps/desktop -- build",
+    "check": "npm run web:test && npm run web:build && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml"
+  },
+  "engines": { "node": ">=20" }
+}

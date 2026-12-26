@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "تركيز · Tarkiz Focus Bridge",
+  "short_name": "Tarkiz",
+  "version": "0.1.0",
+  "description": "يُعلم تطبيق تركيز بما يحدث في تبويبك النشط: تصفح، وتشغيل فيديو، أو إيقاف مؤقت — ويغلق التبويبات المهدّأة بلطف.",
+  "permissions": ["tabs", "storage", "alarms"],
+  "host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Tarkiz — حالة التتبّع" },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": { "id": "tarkiz@m3dim.dev" }
+  }
+}

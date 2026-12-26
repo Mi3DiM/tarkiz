@@ -1,0 +1,40 @@
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Tools downloaded locally
+.tools/
+
+# Node
+node_modules/
+dist/
+*.log
+
+# Rust / Tauri
+target/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Android / Gradle
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+# Web UI copied into the APK at build time (placeholder index.html stays tracked)
+apps/android/app/src/main/assets/web/assets/
+apps/android/app/src/main/assets/web/*.js
+apps/android/app/src/main/assets/web/*.map
+
+# Release artifacts produced by scripts/build-all.ps1
+dist-artifacts/
+
+# Local databases / secrets
+*.db
+*.db-shm
+*.db-wal
+pairing-token.txt

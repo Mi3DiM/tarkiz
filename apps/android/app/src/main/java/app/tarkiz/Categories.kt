@@ -1,0 +1,102 @@
+package app.tarkiz
+
+import android.content.Context
+import android.content.pm.PackageManager
+import java.util.Locale
+
+/** Mirrors apps/desktop/src-tauri/src/categories.rs on Windows. */
+object Categories {
+
+    fun categoryForPackage(pkg: String): String {
+        val p = pkg.lowercase(Locale.ROOT)
+        return when {
+            p.contains("youtube") || p.contains("netflix") || p.contains("spotify") ||
+                p.contains("twitch") || p.contains("musically") || p.contains("vimeo") -> "entertainment"
+            p.contains("duolingo") || p.contains("khanacademy") || p.contains("coursera") ||
+                p.contains("udemy") || p.contains("wikipedia") -> "learning"
+            p.contains("whatsapp") || p.contains("telegram") || p.contains("instagram") ||
+                p.contains("facebook") || p.contains("twitter") || p == "com.x.android" ||
+                p.contains("reddit") || p.contains("discord") || p.contains("signal") -> "social"
+            p.contains("gmail") || p.contains("outlook") || p.contains("linkedin") ||
+                p.contains("slack") || p.contains("notion") || p.contains("telegram") -> "work"
+            p.contains("chrome") || p.contains("firefox") || p.contains("browser") ||
+                p.contains("samsung.android.app") -> "other"
+            else -> "other"
+        }
+    }
+
+    fun categoryForDomain(domain: String): String {
+        val d = domain.lowercase(Locale.ROOT)
+        return when {
+            d.contains("youtube") || d.contains("youtu.be") || d.contains("netflix") ||
+                d.contains("twitch") || d.contains("tiktok") || d.contains("vimeo") || d.contains("spotify") -> "entertainment"
+            d.contains("github") || d.contains("stackoverflow") || d.contains("wikipedia") ||
+                d.contains("khanacademy") || d.contains("coursera") || d.contains("udemy") -> "learning"
+            d.contains("mail.google") || d.contains("docs.google") || d.contains("linkedin") || d.contains("notion") -> "work"
+            d.contains("facebook") || d.contains("instagram") || d.contains("x.com") || d.contains("reddit") -> "social"
+            else -> "other"
+        }
+    }
+
+    /** Prayer/Adhan apps, timers, file managers and system UI are never tracked by default. */
+    fun isDefaultIgnored(pkg: String): Boolean {
+        val p = pkg.lowercase(Locale.ROOT)
+        if (p == "app.tarkiz") return true
+        if (p == "android" || p.startsWith("com.android.systemui") ||
+            p.startsWith("com.google.android.inputmethod") || p.startsWith("com.android.inputmethod") ||
+            p.contains("keyguard")
+        ) return true
+        val needles = listOf(
+            "adhan", "athaan", "muezzin", "prayer", "salah", "muslimpro", "athkar",
+            "timer", "countdown", "stopwatch", "alarmclock", "clock",
+            "fileexplorer", "fileexplorer", "documentsui", "filemanager", "miui.fileexplorer",
+            "launcher", "home", "inputmethod", "systemui"
+        )
+        return needles.any { p.contains(it) }
+    }
+
+    private val labelCache = HashMap<String, String>()
+
+    @Synchronized
+    fun prettyName(ctx: Context, pkg: String): String {
+        labelCache[pkg]?.let { return it }
+        val name = try {
+            val pm = ctx.packageManager
+            val info = pm.getApplicationInfo(pkg, 0)
+            pm.getApplicationLabel(info).toString()
+        } catch (e: Exception) {
+            pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+        }
+        labelCache[pkg] = name
+        return name
+    }
+
+    fun iconFor(key: String, name: String): String {
+        if (key.startsWith("pkg:") && key.contains("youtube")) return "YT"
+        if (key.startsWith("domain:youtube")) return "YT"
+        if (key.startsWith("domain:github")) return "GH"
+        if (key.startsWith("domain:facebook")) return "FB"
+        if (key.startsWith("domain:instagram")) return "IG"
+        val cleaned = name.filter { it.isLetterOrDigit() || it.isWhitespace() }.trim()
+        val parts = cleaned.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return when {
+            parts.isEmpty() -> "•"
+            parts.size == 1 -> parts[0].take(2)
+            else -> parts.take(2).map { it.first() }.joinToString("")
+        }
+    }
+
+    private val palette = listOf("#2e9e6b", "#3b82c4", "#e0713a", "#9b6dd6", "#c2517a", "#4a90a4", "#b7791f", "#5a7d4f")
+
+    fun colorForKey(key: String): String {
+        var h = 0
+        for (c in key) h = h * 31 + c.code
+        return palette[((h % palette.size) + palette.size) % palette.size]
+    }
+
+    fun sourceForKey(key: String): String = when {
+        key.startsWith("domain:") -> "extension"
+        key.startsWith("pkg:") -> "android"
+        else -> "desktop"
+    }
+}

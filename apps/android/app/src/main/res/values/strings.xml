@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">تركيز</string>
+    <string name="tracker_channel">تتبّع الاستخدام</string>
+    <string name="tracker_notif_title">تركيز يعمل بلطف في الخلفية</string>
+    <string name="tracker_notif_text">يتتبّع وقت استخدام التطبيقات بموافقتك — انقر للفتح</string>
+</resources>
