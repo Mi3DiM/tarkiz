@@ -78,6 +78,7 @@ impl Db {
              CREATE INDEX IF NOT EXISTS idx_segments_time ON segments(ended_at);
              CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS ignored(app_key TEXT PRIMARY KEY, app_name TEXT, category TEXT);
+             CREATE TABLE IF NOT EXISTS allowed(app_key TEXT PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS goals(category TEXT PRIMARY KEY, minutes INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS cooldowns(
                id TEXT PRIMARY KEY, label TEXT NOT NULL, target_key TEXT NOT NULL,
@@ -103,21 +104,17 @@ impl Db {
              ('entertainment',60),('learning',60),('work',240),('social',60)",
             [],
         );
+        // No phantom seeds: default exclusion comes from pattern matching at
+        // snapshot time, so the tracking list only shows apps actually seen.
+        // Clean up seed rows written by earlier versions for apps that were
+        // never actually used (no segments), keeping real ones.
         let _ = conn.execute(
-            "INSERT OR IGNORE INTO ignored(app_key, app_name, category) VALUES
-             ('exe:adhan.exe','Adhan','tools'),
-             ('exe:adan.exe','Adan','tools'),
-             ('exe:explorer.exe','File Explorer','tools'),
-             ('exe:searchhost.exe','Windows Search','tools'),
-             ('exe:clock.exe','Clock','tools'),
-             ('exe:timer.exe','Timer','tools'),
-             ('exe:systemsettings.exe','Settings','tools'),
-             ('exe:pickerhost.exe','File Picker','tools'),
-             ('exe:taskmgr.exe','Task Manager','tools'),
-             ('exe:calculatorapp.exe','Calculator','tools'),
-             ('exe:control.exe','Control Panel','tools'),
-             ('exe:regedit.exe','Registry Editor','tools'),
-             ('exe:msiexec.exe','Windows Installer','tools')",
+            "DELETE FROM ignored WHERE app_key IN (
+             'exe:adhan.exe','exe:adan.exe','exe:explorer.exe','exe:searchhost.exe',
+             'exe:clock.exe','exe:timer.exe','exe:systemsettings.exe','exe:pickerhost.exe',
+             'exe:taskmgr.exe','exe:calculatorapp.exe','exe:control.exe','exe:regedit.exe',
+             'exe:msiexec.exe')
+             AND app_key NOT IN (SELECT DISTINCT app_key FROM segments)",
             [],
         );
         drop(conn);
@@ -186,6 +183,30 @@ impl Db {
             );
         } else {
             let _ = conn.execute("DELETE FROM ignored WHERE app_key=?1", [app_key]);
+        }
+    }
+
+    /// Explicitly allowed keys: apps the user re-enabled even though they
+    /// match a default-exclusion pattern.
+    pub fn allowed_keys(&self) -> HashSet<String> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = match conn.prepare("SELECT app_key FROM allowed") {
+            Ok(s) => s,
+            Err(_) => return HashSet::new(),
+        };
+        let rows = match stmt.query_map([], |r| r.get::<_, String>(0)) {
+            Ok(r) => r,
+            Err(_) => return HashSet::new(),
+        };
+        rows.filter_map(|r| r.ok()).collect()
+    }
+
+    pub fn set_allowed(&self, app_key: &str, allowed: bool) {
+        let conn = self.conn.lock().unwrap();
+        if allowed {
+            let _ = conn.execute("INSERT OR IGNORE INTO allowed(app_key) VALUES(?1)", [app_key]);
+        } else {
+            let _ = conn.execute("DELETE FROM allowed WHERE app_key=?1", [app_key]);
         }
     }
 

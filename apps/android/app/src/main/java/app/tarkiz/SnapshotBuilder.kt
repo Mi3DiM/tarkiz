@@ -54,22 +54,28 @@ object SnapshotBuilder {
         val weekStart = todayStart - 6 * 86_400_000L
         val deviceId = db.deviceId()
         val ignored = db.ignoredKeys()
+        val allowed = db.allowedKeys()
+
+        fun defaultIgnoredKey(k: String): Boolean = when {
+            k.startsWith("exe:") -> Categories.isDefaultIgnoredExe(k.removePrefix("exe:").lowercase())
+            k.startsWith("pkg:") -> Categories.isDefaultIgnored(k.removePrefix("pkg:"))
+            else -> false
+        }
 
         val segments = db.segmentsSince(weekStart).filter { s ->
             if (ignored.contains(s.appKey)) return@filter false
-            if (s.appKey.startsWith("pkg:")) {
-                val pkg = s.appKey.removePrefix("pkg:")
-                if (Categories.isDefaultIgnored(pkg)) return@filter false
-            }
-            // Segments synced from the desktop carry exe names — apply the
-            // same default-exclusion list the desktop itself uses (e.g. adan.exe).
+            val canonAllowed = Categories.canonicalForKey(s.appKey)?.let { allowed.contains(it.id) } == true
+            if (allowed.contains(s.appKey) || canonAllowed) return@filter true
+            // Default-excluded patterns (secondary utilities) — applies to
+            // native pkg segments and desktop-synced exe segments alike.
+            if (s.appKey.startsWith("pkg:") && Categories.isDefaultIgnored(s.appKey.removePrefix("pkg:"))) return@filter false
             val exe = s.exe
             if (exe != null && Categories.isDefaultIgnoredExe(exe.lowercase())) return@filter false
             true
         }
         val today = segments.filter { it.endedAt >= todayStart }
 
-        data class Agg(var name: String, var detail: String?, var category: String, var seconds: Long = 0, var playing: Long = 0, var source: String = "")
+        data class Agg(var name: String, var detail: String?, var category: String, var seconds: Long = 0, var playing: Long = 0, var source: String = "", var iconPkg: String? = null)
         val byApp = LinkedHashMap<String, Agg>()
         val byCat = HashMap<String, Long>()
         val byDevice = HashMap<String, Long>()
@@ -84,10 +90,20 @@ object SnapshotBuilder {
             if (seg.originDevice == deviceId) todayThis += secs
             byCat[seg.category] = (byCat[seg.category] ?: 0L) + secs
             byDevice[seg.originDevice] = (byDevice[seg.originDevice] ?: 0L) + secs
-            val a = byApp.getOrPut(seg.appKey) { Agg(seg.appName, seg.domain ?: seg.exe, seg.category) }
-            // Official name derived at snapshot time (applies retroactively to synced segments)
-            a.name = seg.exe?.let { Categories.exePrettyName(it) } ?: seg.appName
+            // Merge platform variants of the same app (exe:/pkg:) into one
+            // row; domains stay separate sites. Official name derived at
+            // snapshot time (applies retroactively to synced segments).
+            val canon = Categories.canonicalForKey(seg.appKey)
+            val aggKey = canon?.id ?: seg.appKey
+            val a = byApp.getOrPut(aggKey) { Agg(seg.appName, seg.domain ?: seg.exe, seg.category) }
+            a.name = when {
+                canon != null -> canon.name
+                seg.appKey.startsWith("domain:") -> Categories.prettyDomain(seg.domain ?: seg.appKey.removePrefix("domain:"))
+                seg.appKey.startsWith("exe:") -> seg.exe?.let { Categories.exePrettyName(it) } ?: seg.appName
+                else -> seg.appName
+            }
             a.category = seg.category
+            if (a.iconPkg == null && seg.appKey.startsWith("pkg:")) a.iconPkg = seg.appKey.removePrefix("pkg:")
             if (a.detail == null) a.detail = seg.domain ?: seg.exe
             if (a.source.isEmpty()) a.source = Categories.sourceForKey(seg.appKey)
             a.seconds += secs
@@ -103,8 +119,8 @@ object SnapshotBuilder {
                 if (a.detail != null) put("detail", a.detail)
                 put("category", a.category); put("seconds", a.seconds); put("playingSeconds", a.playing)
                 put("icon", Categories.iconFor(key, a.name)); put("color", Categories.colorForKey(key)); put("source", a.source)
-                if (key.startsWith("pkg:")) {
-                    val uri = iconDataUri(ctx, key.removePrefix("pkg:"))
+                a.iconPkg?.let { pkg ->
+                    val uri = iconDataUri(ctx, pkg)
                     if (uri != null) put("iconData", uri)
                 }
             })
@@ -200,38 +216,55 @@ object SnapshotBuilder {
             }
         }
 
-        // Known apps: from segments + ignored table + launcher apps
-        val known = LinkedHashMap<String, Triple<String, String, Boolean>>()
-        for ((k, storedName, c) in db.distinctApps()) {
-            val isIgnored = ignored.contains(k) ||
-                (k.startsWith("pkg:") && Categories.isDefaultIgnored(k.removePrefix("pkg:"))) ||
-                (k.startsWith("exe:") && Categories.isDefaultIgnoredExe(k.removePrefix("exe:").lowercase()))
-            val displayName = if (k.startsWith("exe:")) Categories.exePrettyName(k.removePrefix("exe:")) else storedName
-            known[k] = Triple(displayName, c, isIgnored)
+        // Known apps/sites: segment keys + ignored table + launcher apps,
+        // grouped by canonical app identity (exe+pkg variants merge into one
+        // entry). IP/localhost domains stay out of this list.
+        data class KG(var name: String, var category: String, val keys: MutableList<String> = mutableListOf(), var iconPkg: String? = null)
+        val groups = LinkedHashMap<String, KG>()
+        fun addKnown(k: String, storedName: String, c: String) {
+            if (k.startsWith("domain:")) {
+                val dom = k.removePrefix("domain:")
+                val isIp = dom == "localhost" ||
+                    (dom.split('.').size == 4 && dom.split('.').all { it.isNotEmpty() && it.all(Char::isDigit) })
+                if (isIp) return
+                val g = groups.getOrPut(k) { KG(Categories.prettyDomain(dom), c) }
+                if (g.category.isEmpty()) g.category = c
+                if (!g.keys.contains(k)) g.keys.add(k)
+                return
+            }
+            val canon = Categories.canonicalForKey(k)
+            val gid = canon?.id ?: k
+            val displayName = when {
+                canon != null -> canon.name
+                k.startsWith("exe:") -> Categories.exePrettyName(k.removePrefix("exe:"))
+                else -> storedName
+            }
+            val g = groups.getOrPut(gid) { KG(displayName, c) }
+            if (g.category.isEmpty()) g.category = c
+            if (!g.keys.contains(k)) g.keys.add(k)
+            if (g.iconPkg == null && k.startsWith("pkg:")) g.iconPkg = k.removePrefix("pkg:")
         }
-        for ((k, n, c) in db.knownIgnored()) {
-            if (!known.containsKey(k)) known[k] = Triple(n, c, true)
-        }
+        for ((k, n, c) in db.distinctApps()) addKnown(k, n, c)
+        for ((k, n, c) in db.knownIgnored()) addKnown(k, n, c)
         try {
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             val resolved = ctx.packageManager.queryIntentActivities(intent, 0)
             for (ri in resolved) {
                 val pkg = ri.activityInfo.packageName
-                val key = "pkg:$pkg"
-                if (!known.containsKey(key)) {
-                    val name = try { ri.loadLabel(ctx.packageManager).toString() } catch (e: Exception) { pkg.substringAfterLast('.') }
-                    val isIgnored = ignored.contains(key) || Categories.isDefaultIgnored(pkg)
-                    known[key] = Triple(name, Categories.categoryForPackage(pkg), isIgnored)
-                }
+                val name = try { ri.loadLabel(ctx.packageManager).toString() } catch (e: Exception) { pkg.substringAfterLast('.') }
+                addKnown("pkg:$pkg", name, Categories.categoryForPackage(pkg))
             }
         } catch (e: Exception) { }
         val knownArr = JSONArray()
-        for ((k, v) in known.entries.sortedBy { it.key }) {
+        for ((gid, g) in groups.entries.sortedBy { it.key }) {
+            val isIgnored = g.keys.all { k ->
+                ignored.contains(k) || (!allowed.contains(k) && !allowed.contains(gid) && defaultIgnoredKey(k))
+            }
             knownArr.put(JSONObject().apply {
-                put("key", k); put("name", v.first); put("category", v.second); put("ignored", v.third)
-                put("icon", Categories.iconFor(k, v.first)); put("color", Categories.colorForKey(k))
-                if (k.startsWith("pkg:")) {
-                    val uri = iconDataUri(ctx, k.removePrefix("pkg:"))
+                put("key", gid); put("name", g.name); put("category", if (g.category.isEmpty()) "other" else g.category); put("ignored", isIgnored)
+                put("icon", Categories.iconFor(gid, g.name)); put("color", Categories.colorForKey(gid))
+                g.iconPkg?.let { pkg ->
+                    val uri = iconDataUri(ctx, pkg)
                     if (uri != null) put("iconData", uri)
                 }
             })

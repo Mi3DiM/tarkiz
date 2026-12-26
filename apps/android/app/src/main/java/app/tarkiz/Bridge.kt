@@ -28,22 +28,34 @@ class Bridge(private val ctx: Context, private val db: TarkizDb) {
 
     @JavascriptInterface
     fun setIgnored(appKey: String, ignored: String): String {
-        val nameCat = db.distinctApps().firstOrNull { it.first == appKey }
-        val name: String
-        val category: String
-        if (nameCat != null) {
-            name = nameCat.second; category = nameCat.third
-        } else if (appKey.startsWith("pkg:")) {
-            val pkg = appKey.removePrefix("pkg:")
-            name = Categories.prettyName(ctx, pkg)
-            category = Categories.categoryForPackage(pkg)
-        } else if (appKey.startsWith("domain:")) {
-            name = appKey.removePrefix("domain:")
-            category = Categories.categoryForDomain(name)
-        } else {
-            name = appKey; category = "other"
+        val wantIgnored = ignored == "true"
+        // Canonical app entries (app:chrome) expand to all platform variants.
+        val canon = Categories.canonicalById(appKey) ?: Categories.canonicalForKey(appKey)
+        val keys = canon?.let { Categories.variantKeys(it) } ?: listOf(appKey)
+        val distinct = db.distinctApps()
+        for (k in keys) {
+            val found = distinct.firstOrNull { it.first == k }
+            val name: String
+            val category: String
+            if (found != null) {
+                name = found.second; category = found.third
+            } else if (k.startsWith("pkg:")) {
+                val pkg = k.removePrefix("pkg:")
+                name = Categories.prettyName(ctx, pkg)
+                category = Categories.categoryForPackage(pkg)
+            } else if (k.startsWith("exe:")) {
+                name = Categories.exePrettyName(k.removePrefix("exe:"))
+                category = Categories.categoryForPackage(k.removePrefix("exe:"))
+            } else if (k.startsWith("domain:")) {
+                name = Categories.prettyDomain(k.removePrefix("domain:"))
+                category = Categories.categoryForDomain(k.removePrefix("domain:"))
+            } else {
+                name = k; category = "other"
+            }
+            db.setIgnored(k, name, category, wantIgnored)
+            db.setAllowed(k, !wantIgnored)
         }
-        db.setIgnored(appKey, name, category, ignored == "true")
+        db.setAllowed(appKey, !wantIgnored)
         return snapshot()
     }
 
@@ -63,10 +75,16 @@ class Bridge(private val ctx: Context, private val db: TarkizDb) {
                 val t = arr.optJSONObject(i) ?: continue
                 val key = t.optString("key")
                 val name = t.optString("name", key)
-                if (key.startsWith("pkg:")) {
-                    try { am.killBackgroundProcesses(key.removePrefix("pkg:")) } catch (e: Exception) { }
+                // Canonical app targets expand to per-platform variants so
+                // each device enforces with its own key.
+                val canon = Categories.canonicalById(key) ?: Categories.canonicalForKey(key)
+                val variants = canon?.let { Categories.variantKeys(it) } ?: listOf(key)
+                for (vk in variants) {
+                    if (vk.startsWith("pkg:")) {
+                        try { am.killBackgroundProcesses(vk.removePrefix("pkg:")) } catch (e: Exception) { }
+                    }
+                    db.upsertCooldown(CooldownRow(UUID.randomUUID().toString(), name, vk, until, db.deviceId(), false))
                 }
-                db.upsertCooldown(CooldownRow(UUID.randomUUID().toString(), name, key, until, db.deviceId(), false))
             }
         } catch (e: Exception) { }
         Thread { try { SyncClient.syncAll(db) } catch (e: Exception) { } }.start()

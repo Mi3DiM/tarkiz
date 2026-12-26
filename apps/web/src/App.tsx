@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Snapshot, Category, Lang } from './types';
+import type { Snapshot, Category, Lang, KnownApp } from './types';
 import { DICTS, dirOf, type TKey } from './i18n';
 import { fmtDuration, fmtClock, fmtRemaining, CATEGORY_COLORS } from './logic';
 import * as bridge from './bridge';
@@ -59,6 +59,7 @@ export default function App() {
   const [cooldownMin, setCooldownMin] = useState(20);
   const [pairCode, setPairCode] = useState('');
   const [pairIp, setPairIp] = useState('');
+  const [trackQuery, setTrackQuery] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const toastTimer = useRef<number | undefined>(undefined);
@@ -528,14 +529,56 @@ export default function App() {
         ))}
       </section>
       <section className="card">
-        <div className="card-title">{t('ignoredTitle')}</div>
+        <div className="card-title">{t('trackingTitle')}</div>
         <p className="hint top">{t('ignoredDesc')}</p>
-        {s.knownApps.map((a) => (
-          <label key={a.key} className="switch-row compact">
-            <span><AppIcon letter={a.icon} color={a.color} iconData={a.iconData} mini /> {a.name}</span>
-            <input type="checkbox" checked={!a.ignored} onChange={(e) => void apply(bridge.setIgnored(a.key, !e.target.checked))} />
-          </label>
-        ))}
+        <input
+          className="search-input"
+          placeholder={t('searchApps')}
+          value={trackQuery}
+          onChange={(e) => setTrackQuery(e.target.value)}
+        />
+        {(() => {
+          const q = trackQuery.trim().toLowerCase();
+          const matches = (a: KnownApp) =>
+            !q || a.name.toLowerCase().includes(q) || a.key.toLowerCase().includes(q);
+          const byName = (x: KnownApp, y: KnownApp) => x.name.localeCompare(y.name);
+          const apps = s.knownApps.filter((a) => !a.key.startsWith('domain:')).filter(matches);
+          const sites = s.knownApps.filter((a) => a.key.startsWith('domain:')).filter(matches);
+          const trackedApps = apps.filter((a) => !a.ignored).sort(byName);
+          const untrackedApps = apps.filter((a) => a.ignored).sort(byName);
+          const trackedSites = sites.filter((a) => !a.ignored).sort(byName);
+          const untrackedSites = sites.filter((a) => a.ignored).sort(byName);
+          const row = (a: KnownApp) => (
+            <label key={a.key} className="switch-row compact">
+              <span>
+                <AppIcon letter={a.icon} color={a.color} iconData={a.iconData} mini /> {a.name}
+                {a.key.startsWith('domain:') && <small dir="ltr"> · {a.key.replace('domain:', '')}</small>}
+              </span>
+              <input
+                type="checkbox"
+                checked={!a.ignored}
+                onChange={(e) => void apply(bridge.setIgnored(a.key, !e.target.checked))}
+              />
+            </label>
+          );
+          const group = (title: string, items: KnownApp[]) =>
+            items.length > 0 ? (
+              <div key={title}>
+                <div className="track-group-title">{title} ({items.length})</div>
+                {items.map(row)}
+              </div>
+            ) : null;
+          return (
+            <>
+              {group(`${t('appsSection')} · ${t('trackedSection')}`, trackedApps)}
+              {group(`${t('appsSection')} · ${t('notTrackedSection')}`, untrackedApps)}
+              {group(`${t('sitesSection')} · ${t('trackedSection')}`, trackedSites)}
+              {group(`${t('sitesSection')} · ${t('notTrackedSection')}`, untrackedSites)}
+              {sites.length === 0 && !q && <p className="hint">{t('sitesEmpty')}</p>}
+              {q && apps.length === 0 && sites.length === 0 && <p className="hint">{t('noMatches')}</p>}
+            </>
+          );
+        })()}
       </section>
     </>
   );

@@ -46,6 +46,20 @@ fn build_snapshot(state: &Inner) -> Value {
     let device_id = state.db.device_id();
     let ignored = state.db.ignored_keys();
 
+    let allowed = state.db.allowed_keys();
+    let default_ignored_seg = |s: &db::Segment| -> bool {
+        if let Some(exe) = &s.exe {
+            if categories::is_default_ignored_exe(&exe.to_lowercase()) {
+                return true;
+            }
+        }
+        if let Some(pkg) = s.app_key.strip_prefix("pkg:") {
+            if categories::is_default_ignored_pkg(&pkg.to_lowercase()) {
+                return true;
+            }
+        }
+        false
+    };
     let segments: Vec<db::Segment> = state
         .db
         .segments_since(week_start)
@@ -54,12 +68,13 @@ fn build_snapshot(state: &Inner) -> Value {
             if ignored.contains(&s.app_key) {
                 return false;
             }
-            if let Some(exe) = &s.exe {
-                if categories::is_default_ignored_exe(&exe.to_lowercase()) {
-                    return false;
-                }
+            let canon_allowed = categories::canonical_for_key(&s.app_key)
+                .map(|c| allowed.contains(c.id))
+                .unwrap_or(false);
+            if allowed.contains(&s.app_key) || canon_allowed {
+                return true;
             }
-            true
+            !default_ignored_seg(s)
         })
         .collect();
     let today: Vec<&db::Segment> = segments.iter().filter(|s| s.ended_at >= today_start).collect();
@@ -92,14 +107,24 @@ fn build_snapshot(state: &Inner) -> Value {
         }
         *by_cat.entry(seg.category.clone()).or_default() += secs;
         *by_device.entry(seg.origin_device.clone()).or_default() += secs;
-        let e = by_app.entry(seg.app_key.clone()).or_default();
-        // Display name is derived from the exe name at snapshot time, so
-        // official-name improvements apply retroactively to old segments.
-        e.name = seg
-            .exe
-            .as_deref()
-            .map(categories::pretty_exe_name)
-            .unwrap_or_else(|| seg.app_name.clone());
+        // Merge platform variants of the same app (exe:/pkg:) into one row;
+        // domains stay separate sites. Names derive at snapshot time so
+        // improvements apply retroactively to old segments.
+        let canon = categories::canonical_for_key(&seg.app_key);
+        let agg_key = canon.map(|c| c.id.to_string()).unwrap_or_else(|| seg.app_key.clone());
+        let e = by_app.entry(agg_key).or_default();
+        e.name = if let Some(c) = canon {
+            c.name.to_string()
+        } else if let Some(dom) = seg.app_key.strip_prefix("domain:") {
+            categories::pretty_domain(dom)
+        } else if seg.app_key.starts_with("exe:") {
+            seg.exe
+                .as_deref()
+                .map(categories::pretty_exe_name)
+                .unwrap_or_else(|| seg.app_name.clone())
+        } else {
+            seg.app_name.clone()
+        };
         e.category = seg.category.clone();
         if e.detail.is_none() {
             e.detail = seg.domain.clone().or_else(|| seg.exe.clone());
@@ -132,7 +157,9 @@ fn build_snapshot(state: &Inner) -> Value {
                 "seconds": a.seconds,
                 "playingSeconds": a.playing,
                 "icon": categories::icon_for(k, &a.name),
-                "iconData": a.exe.as_deref().and_then(icons::icon_data_uri_for_exe),
+                // Site (domain:) rows keep their letter tile — the browser's
+                // exe icon would mislabel e.g. youtube.com as Chrome.
+                "iconData": if k.starts_with("domain:") { None } else { a.exe.as_deref().and_then(icons::icon_data_uri_for_exe) },
                 "color": categories::color_for_key(k),
                 "source": a.source,
             })
@@ -258,33 +285,96 @@ fn build_snapshot(state: &Inner) -> Value {
         })
         .unwrap_or_default();
 
-    // Known apps (distinct segments + ignore-only entries)
-    let mut known_map: HashMap<String, (String, String)> = HashMap::new();
-    for (k, n, c) in state.db.distinct_apps() {
-        known_map.insert(k, (n, c));
+    // Known apps/sites: distinct segment keys grouped by canonical app
+    // identity (exe+pkg variants merge into one entry); domains stay
+    // per-site. IP/localhost domains are dev/test artifacts and stay out.
+    #[derive(Default)]
+    struct KnownGroup {
+        name: String,
+        category: String,
+        keys: Vec<String>,
     }
-    for (k, n, c) in state.db.known_ignored() {
-        known_map.entry(k).or_insert((n, c));
+    let mut all_known: Vec<(String, String, String)> = state.db.distinct_apps();
+    for e in state.db.known_ignored() {
+        if !all_known.iter().any(|(k, _, _)| k == &e.0) {
+            all_known.push(e);
+        }
     }
-    let mut known_keys: Vec<String> = known_map.keys().cloned().collect();
-    known_keys.sort();
-    let known_apps: Vec<Value> = known_keys
-        .into_iter()
-        .map(|k| {
-            let (stored_name, c) = known_map.get(&k).cloned().unwrap_or_default();
+    let is_ip_or_local = |dom: &str| -> bool {
+        dom == "localhost"
+            || (dom.split('.').count() == 4
+                && dom.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())))
+    };
+    let default_ignored_key = |k: &str| -> bool {
+        if let Some(exe) = k.strip_prefix("exe:") {
+            return categories::is_default_ignored_exe(&exe.to_lowercase());
+        }
+        if let Some(pkg) = k.strip_prefix("pkg:") {
+            return categories::is_default_ignored_pkg(&pkg.to_lowercase());
+        }
+        false
+    };
+    let mut known_groups: HashMap<String, KnownGroup> = HashMap::new();
+    for (k, stored_name, c) in all_known {
+        if let Some(dom) = k.strip_prefix("domain:") {
+            if is_ip_or_local(dom) {
+                continue;
+            }
+            let g = known_groups.entry(k.clone()).or_default();
+            g.name = categories::pretty_domain(dom);
+            if g.category.is_empty() {
+                g.category = c;
+            }
+            if !g.keys.contains(&k) {
+                g.keys.push(k);
+            }
+        } else if let Some(canon) = categories::canonical_for_key(&k) {
+            let g = known_groups.entry(canon.id.to_string()).or_default();
+            g.name = canon.name.to_string();
+            if g.category.is_empty() {
+                g.category = c;
+            }
+            if !g.keys.contains(&k) {
+                g.keys.push(k);
+            }
+        } else {
             let n = k
                 .strip_prefix("exe:")
                 .map(categories::pretty_exe_name)
                 .unwrap_or(stored_name);
-            let is_ignored = ignored.contains(&k)
-                || k.strip_prefix("exe:")
-                    .map(|e| categories::is_default_ignored_exe(&e.to_lowercase()))
-                    .unwrap_or(false);
+            let g = known_groups.entry(k.clone()).or_default();
+            g.name = n;
+            if g.category.is_empty() {
+                g.category = c;
+            }
+            if !g.keys.contains(&k) {
+                g.keys.push(k);
+            }
+        }
+    }
+    let mut group_ids: Vec<String> = known_groups.keys().cloned().collect();
+    group_ids.sort();
+    let known_apps: Vec<Value> = group_ids
+        .iter()
+        .map(|gid| {
+            let g = known_groups.get(gid).unwrap();
+            let is_ignored = g.keys.iter().all(|k| {
+                ignored.contains(k)
+                    || (!allowed.contains(k)
+                        && !allowed.contains(gid)
+                        && default_ignored_key(k))
+            });
+            let icon_data = g
+                .keys
+                .iter()
+                .filter_map(|k| k.strip_prefix("exe:"))
+                .find_map(icons::icon_data_uri_for_exe);
             json!({
-                "key":k,"name":n,"category":c,"ignored":is_ignored,
-                "icon":categories::icon_for(&k,&n),
-                "iconData": k.strip_prefix("exe:").and_then(icons::icon_data_uri_for_exe),
-                "color":categories::color_for_key(&k),
+                "key":gid,"name":g.name,"category":if g.category.is_empty() { "other".to_string() } else { g.category.clone() },
+                "ignored":is_ignored,
+                "icon":categories::icon_for(gid,&g.name),
+                "iconData": icon_data,
+                "color":categories::color_for_key(gid),
             })
         })
         .collect();
@@ -402,22 +492,38 @@ async fn update_setting(state: State<'_, Arc<Inner>>, key: String, value: String
 
 #[tauri::command]
 async fn set_ignored(state: State<'_, Arc<Inner>>, app_key: String, ignored: bool) -> Result<Value, String> {
-    let (name, category) = state
-        .db
-        .distinct_apps()
-        .into_iter()
-        .find(|(k, _, _)| k == &app_key)
-        .map(|(_, n, c)| (n, c))
-        .or_else(|| {
-            state
-                .db
-                .known_ignored()
-                .into_iter()
-                .find(|(k, _, _)| k == &app_key)
-                .map(|(_, n, c)| (n, c))
-        })
-        .unwrap_or_else(|| (app_key.clone(), "other".into()));
-    state.db.set_ignored(&app_key, &name, &category, ignored);
+    // Canonical app entries (app:chrome) expand to all platform variants.
+    let keys: Vec<String> = match categories::canonical_by_id(&app_key) {
+        Some(c) => categories::canonical_variant_keys(c),
+        None => vec![app_key.clone()],
+    };
+    let distinct = state.db.distinct_apps();
+    let known_ig = state.db.known_ignored();
+    for k in &keys {
+        let (name, category) = distinct
+            .iter()
+            .find(|(dk, _, _)| dk == k)
+            .map(|(_, n, c)| (n.clone(), c.clone()))
+            .or_else(|| {
+                known_ig
+                    .iter()
+                    .find(|(dk, _, _)| dk == k)
+                    .map(|(_, n, c)| (n.clone(), c.clone()))
+            })
+            .unwrap_or_else(|| {
+                (
+                    k.strip_prefix("exe:")
+                        .map(categories::pretty_exe_name)
+                        .unwrap_or_else(|| k.clone()),
+                    "other".into(),
+                )
+            });
+        state.db.set_ignored(k, &name, &category, ignored);
+        state.db.set_allowed(k, !ignored);
+    }
+    // Remember the choice at the canonical level too (covers variants not
+    // seen on this device yet).
+    state.db.set_allowed(&app_key, !ignored);
     Ok(build_snapshot(&state))
 }
 
@@ -443,12 +549,21 @@ async fn close_and_cooldown(
     let minutes = minutes.clamp(1, 24 * 60);
     let strict_close = state.db.get_setting("strictness").as_deref() == Some("close");
     for t in &targets {
-        if let Some(exe) = t.key.strip_prefix("exe:") {
-            close_exe_gracefully(exe, strict_close).await;
+        // Canonical app targets (app:chrome) expand to per-platform variants:
+        // close the desktop process here, and record cooldowns for every
+        // variant so the phone/browser enforcement sees its own key.
+        let variant_keys: Vec<String> = match categories::canonical_by_id(&t.key) {
+            Some(c) => categories::canonical_variant_keys(c),
+            None => vec![t.key.clone()],
+        };
+        for vk in &variant_keys {
+            if let Some(exe) = vk.strip_prefix("exe:") {
+                close_exe_gracefully(exe, strict_close).await;
+            }
+            // domain:/pkg: targets are enforced by the browser extension (tabs)
+            // and, on Android, by the synced cooldown shown when the app opens.
+            insert_cooldown(&state, &t.name, vk, minutes);
         }
-        // domain:/pkg: targets are enforced by the browser extension (tabs)
-        // and, on Android, by the synced cooldown shown when the app opens.
-        insert_cooldown(&state, &t.name, &t.key, minutes);
     }
     sync_best_effort(&state).await;
     Ok(build_snapshot(&state))
