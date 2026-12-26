@@ -69,12 +69,6 @@ export default function App() {
     [t],
   );
 
-  const deviceLabel = useCallback(
-    (kind: string | undefined, fallbackName: string) =>
-      kind === 'windows' ? t('devicePC') : kind === 'android' ? t('devicePhone') : kind === 'browser' ? t('deviceBrowser') : fallbackName,
-    [t],
-  );
-
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = dirOf(lang);
@@ -208,7 +202,7 @@ export default function App() {
                 {s.live.kind === 'playing' ? t('playingNow') : s.live.kind === 'browsing' ? t('browsingNow') : s.live.kind === 'paused' ? t('pausedNow') : t('foregroundNow')}
                 {(s.live.kind === 'playing' || s.live.kind === 'browsing') && s.live.detail ? ` — ${s.live.detail}` : ''}
                 {' · '}
-                <DeviceIcon kind={s.live.deviceKind} /> {deviceLabel(s.live.deviceKind, s.live.deviceName)}
+                <span title={s.live.deviceName}><DeviceIcon kind={s.live.deviceKind} /></span>
               </div>
             </div>
             <div className="live-timer">{fmtClock(liveElapsed)}</div>
@@ -317,7 +311,6 @@ export default function App() {
           <div key={d.deviceId} className="device-bar-row">
             <span className="device-bar-name" title={d.name}>
               <DeviceIcon kind={s.devices.find((x) => x.id === d.deviceId)?.kind} />
-              {deviceLabel(s.devices.find((x) => x.id === d.deviceId)?.kind, d.name)}
             </span>
             <span className="meter grow"><span style={{ width: `${(d.seconds / maxDevice) * 100}%`, background: '#2e9e6b' }} /></span>
             <span className="device-bar-sec">{fmtDuration(d.seconds, lang)}</span>
@@ -432,6 +425,7 @@ export default function App() {
           s.discovered.map((d) => (
             <div key={d.id + d.ip} className="device-row">
               <span className="dot on" />
+              <span title={d.kind}><DeviceIcon kind={d.kind} /></span>
               <span className="device-row-name">{d.name}<small dir="ltr"> {d.ip}:{d.port}</small></span>
               <button className="btn small" onClick={() => setPairIp(d.ip)}>{t('pair')}</button>
             </div>
@@ -442,8 +436,7 @@ export default function App() {
         {s.devices.map((d) => (
           <div key={d.id} className="device-row">
             <span className={`dot ${d.online ? 'on' : 'off'}`} />
-            <DeviceIcon kind={d.kind} />
-            <span className="device-row-name">{deviceLabel(d.kind, d.name)}<small> · {d.name}</small></span>
+            <span title={d.name}><DeviceIcon kind={d.kind} /></span>
             <span className="device-sync">
               {d.online ? t('online') : t('offline')} · {t('lastSync')}:{' '}
               {d.lastSyncAt ? new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(d.lastSyncAt)) : t('never')}
@@ -539,11 +532,8 @@ export default function App() {
         <p className="hint top">{t('ignoredDesc')}</p>
         {s.knownApps.map((a) => (
           <label key={a.key} className="switch-row compact">
-            <span><AppIcon letter={a.icon} color={a.color} iconData={a.iconData} mini /> {a.name} <small>({catLabel(a.category)})</small></span>
-            <span className="track-state">
-              {a.ignored ? t('ignored') : t('tracked')}
-              <input type="checkbox" checked={!a.ignored} onChange={(e) => void apply(bridge.setIgnored(a.key, !e.target.checked))} />
-            </span>
+            <span><AppIcon letter={a.icon} color={a.color} iconData={a.iconData} mini /> {a.name}</span>
+            <input type="checkbox" checked={!a.ignored} onChange={(e) => void apply(bridge.setIgnored(a.key, !e.target.checked))} />
           </label>
         ))}
       </section>
