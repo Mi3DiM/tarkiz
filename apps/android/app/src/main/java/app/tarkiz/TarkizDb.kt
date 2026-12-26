@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Build
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
@@ -93,6 +94,24 @@ class TarkizDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "tarkiz.
     fun setSetting(key: String, value: String) {
         val v = ContentValues().apply { put("key", key); put("value", value) }
         writableDatabase.insertWithOnConflict("settings", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** Explicitly allowed keys (user re-enabled a default-excluded app). Stored as a JSON array in settings. */
+    fun allowedKeys(): Set<String> {
+        val raw = getSetting("allowed_keys") ?: return emptySet()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotEmpty() }.toSet()
+        } catch (e: Exception) {
+            emptySet()
+        }
+    }
+
+    @Synchronized
+    fun setAllowed(key: String, allowed: Boolean) {
+        val cur = allowedKeys().toMutableSet()
+        if (allowed) cur.add(key) else cur.remove(key)
+        setSetting("allowed_keys", JSONArray(cur.toList()).toString())
     }
 
     fun deviceId(): String {

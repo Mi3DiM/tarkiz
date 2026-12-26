@@ -8,6 +8,18 @@
   window.__tarkizInjected = true;
 
   const HEARTBEAT_MS = 5000;
+  // Per-site ignore list (managed from the popup): never report these hosts.
+  let ignoredDomains = new Set();
+  try {
+    chrome.storage.local.get('ignoredDomains', function (r) {
+      ignoredDomains = new Set((r && r.ignoredDomains) || []);
+    });
+    chrome.storage.onChanged.addListener(function (changes, area) {
+      if (area === 'local' && changes.ignoredDomains) {
+        ignoredDomains = new Set(changes.ignoredDomains.newValue || []);
+      }
+    });
+  } catch (e) { /* storage unavailable */ }
   let videoEl = null;
   let heartbeatTimer = null;
   let lastSent = '';
@@ -41,6 +53,7 @@
 
   function send(kind) {
     try {
+      if (ignoredDomains.has(location.hostname)) return;
       const state = currentState();
       state.kind = kind || 'heartbeat';
       const key = [state.domain, state.title, state.hasVideo, state.playing, state.visible].join('|');

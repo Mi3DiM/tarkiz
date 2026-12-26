@@ -191,7 +191,9 @@ class TrackerService : Service() {
         }
 
         val key = "pkg:$pkg"
-        if (Categories.isDefaultIgnored(pkg) || db.ignoredKeys().contains(key)) {
+        // Record secondary apps too (the snapshot layer filters them from
+        // totals by default, so they can be re-enabled from the list).
+        if (pkg == "app.tarkiz" || db.ignoredKeys().contains(key)) {
             flushCurrent(now)
             liveNow = null
             lastTickAt = now

@@ -7,6 +7,54 @@ import java.util.Locale
 /** Mirrors apps/desktop/src-tauri/src/categories.rs on Windows. */
 object Categories {
 
+    data class Canon(val id: String, val name: String, val exes: List<String>, val pkgs: List<String>)
+
+    val CANONICAL: List<Canon> = listOf(
+        Canon("app:chrome", "Google Chrome", listOf("chrome.exe"), listOf("com.android.chrome")),
+        Canon("app:edge", "Microsoft Edge", listOf("msedge.exe"), listOf("com.microsoft.edge")),
+        Canon("app:firefox", "Mozilla Firefox", listOf("firefox.exe"), listOf("org.mozilla.firefox")),
+        Canon("app:whatsapp", "WhatsApp", listOf("whatsapp.exe", "whatsapp.root.exe"), listOf("com.whatsapp", "com.whatsapp.w4b")),
+        Canon("app:telegram", "Telegram", listOf("telegram.exe"), listOf("org.telegram.messenger")),
+        Canon("app:spotify", "Spotify", listOf("spotify.exe"), listOf("com.spotify.music")),
+        Canon("app:discord", "Discord", listOf("discord.exe"), listOf("com.discord")),
+        Canon("app:vscode", "VS Code", listOf("code.exe"), emptyList()),
+        Canon("app:youtube", "YouTube", listOf("youtube.exe"), listOf("com.google.android.youtube")),
+    )
+
+    fun canonicalForKey(key: String): Canon? {
+        if (key.startsWith("exe:")) {
+            val e = key.removePrefix("exe:").lowercase()
+            return CANONICAL.firstOrNull { e in it.exes }
+        }
+        if (key.startsWith("pkg:")) {
+            val p = key.removePrefix("pkg:").lowercase()
+            return CANONICAL.firstOrNull { p in it.pkgs }
+        }
+        return null
+    }
+
+    fun canonicalById(id: String): Canon? = CANONICAL.firstOrNull { it.id == id }
+
+    fun variantKeys(c: Canon): List<String> =
+        c.exes.map { "exe:$it" } + c.pkgs.map { "pkg:$it" }
+
+    fun prettyDomain(domain: String): String {
+        val d = domain.lowercase()
+        return when {
+            d.contains("youtube") || d.contains("youtu.be") -> "YouTube"
+            d.contains("github") -> "GitHub"
+            d.contains("facebook") -> "Facebook"
+            d.contains("instagram") -> "Instagram"
+            d.contains("netflix") -> "Netflix"
+            d.contains("wikipedia") -> "Wikipedia"
+            else -> {
+                val host = d.removePrefix("www.")
+                val first = host.split('.').firstOrNull().orEmpty()
+                first.replaceFirstChar { it.uppercase() }
+            }
+        }
+    }
+
     fun categoryForPackage(pkg: String): String {
         val p = pkg.lowercase(Locale.ROOT)
         return when {

@@ -204,6 +204,69 @@ pub fn is_default_ignored_exe(exe_lower: &str) -> bool {
     SUBSTRINGS.iter().any(|s| exe_lower.contains(s))
 }
 
+/// One real-world app that may appear under several platform keys
+/// (Windows exe, Android package). Display/aggregation merge these into a
+/// single entry with the official name — no duplicate Chrome/WhatsApp rows.
+pub struct CanonicalApp {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub exes: &'static [&'static str],
+    pub pkgs: &'static [&'static str],
+}
+
+pub const CANONICAL_APPS: &[CanonicalApp] = &[
+    CanonicalApp { id: "app:chrome", name: "Google Chrome", exes: &["chrome.exe"], pkgs: &["com.android.chrome"] },
+    CanonicalApp { id: "app:edge", name: "Microsoft Edge", exes: &["msedge.exe"], pkgs: &["com.microsoft.edge"] },
+    CanonicalApp { id: "app:firefox", name: "Mozilla Firefox", exes: &["firefox.exe"], pkgs: &["org.mozilla.firefox"] },
+    CanonicalApp { id: "app:whatsapp", name: "WhatsApp", exes: &["whatsapp.exe", "whatsapp.root.exe"], pkgs: &["com.whatsapp", "com.whatsapp.w4b"] },
+    CanonicalApp { id: "app:telegram", name: "Telegram", exes: &["telegram.exe"], pkgs: &["org.telegram.messenger"] },
+    CanonicalApp { id: "app:spotify", name: "Spotify", exes: &["spotify.exe"], pkgs: &["com.spotify.music"] },
+    CanonicalApp { id: "app:discord", name: "Discord", exes: &["discord.exe"], pkgs: &["com.discord"] },
+    CanonicalApp { id: "app:vscode", name: "VS Code", exes: &["code.exe"], pkgs: &[] },
+    CanonicalApp { id: "app:youtube", name: "YouTube", exes: &["youtube.exe"], pkgs: &["com.google.android.youtube"] },
+];
+
+pub fn canonical_for_key(key: &str) -> Option<&'static CanonicalApp> {
+    if let Some(exe) = key.strip_prefix("exe:") {
+        let l = exe.to_lowercase();
+        return CANONICAL_APPS.iter().find(|c| c.exes.contains(&l.as_str()));
+    }
+    if let Some(pkg) = key.strip_prefix("pkg:") {
+        let l = pkg.to_lowercase();
+        return CANONICAL_APPS.iter().find(|c| c.pkgs.contains(&l.as_str()));
+    }
+    None
+}
+
+pub fn canonical_by_id(id: &str) -> Option<&'static CanonicalApp> {
+    CANONICAL_APPS.iter().find(|c| c.id == id)
+}
+
+pub fn canonical_variant_keys(c: &CanonicalApp) -> Vec<String> {
+    let mut out: Vec<String> = c.exes.iter().map(|e| format!("exe:{e}")).collect();
+    out.extend(c.pkgs.iter().map(|p| format!("pkg:{p}")));
+    out
+}
+
+/// Android packages excluded by default (secondary system utilities).
+/// Mirrors Categories.kt isDefaultIgnored.
+pub fn is_default_ignored_pkg(pkg_lower: &str) -> bool {
+    if pkg_lower == "com.android.settings"
+        || pkg_lower.starts_with("com.miui.securitycenter")
+        || pkg_lower.starts_with("com.android.systemui")
+    {
+        return true;
+    }
+    const SUBSTRINGS: &[&str] = &[
+        "adhan", "adan", "athaan", "muezzin", "prayer", "salah", "muslimpro", "athkar",
+        "timer", "countdown", "stopwatch", "alarmclock", "clock", "calculator",
+        "fileexplorer", "documentsui", "filemanager",
+        "launcher", "inputmethod", "systemui", "permissioncontroller",
+        "securitycenter", "packageinstaller",
+    ];
+    SUBSTRINGS.iter().any(|s| pkg_lower.contains(s))
+}
+
 pub fn icon_for(key: &str, name: &str) -> String {
     if key.starts_with("domain:") {
         let d = &key["domain:".len()..];

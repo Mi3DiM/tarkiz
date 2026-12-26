@@ -10,6 +10,19 @@ const BRIDGE = 'http://127.0.0.1:17307';
 let lastTabState = null;
 let lastSentAt = 0;
 
+// Sites the user chose to ignore from the popup: never forwarded.
+let ignoredDomains = new Set();
+try {
+  chrome.storage.local.get('ignoredDomains', function (r) {
+    ignoredDomains = new Set((r && r.ignoredDomains) || []);
+  });
+  chrome.storage.onChanged.addListener(function (changes, area) {
+    if (area === 'local' && changes.ignoredDomains) {
+      ignoredDomains = new Set(changes.ignoredDomains.newValue || []);
+    }
+  });
+} catch (e) { /* storage unavailable in this context */ }
+
 async function postTab(state) {
   try {
     await fetch(BRIDGE + '/tab', {
@@ -59,6 +72,7 @@ async function broadcastCooldowns() {
 
 chrome.runtime.onMessage.addListener(function (msg, sender) {
   if (!msg || msg.type !== 'tarkiz-state' || !msg.state) return;
+  if (ignoredDomains.has(msg.state.domain)) return;
   lastTabState = msg.state;
   // Forward immediately for play/pause transitions, else throttled.
   const now = Date.now();

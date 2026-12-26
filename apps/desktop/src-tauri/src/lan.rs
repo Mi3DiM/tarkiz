@@ -502,14 +502,25 @@ async fn handle_http(state: &Arc<Inner>, stream: &mut TcpStream) -> Result<(), B
         let _ = write_http(stream, 200, "{\"ok\":true}").await;
         return Ok(());
     }
+    if method == "POST" && path.starts_with("/cancel-id") {
+        let mut cancelled = 0;
+        if let Ok(v) = serde_json::from_str::<Value>(&body) {
+            if let Some(id) = v.get("id").and_then(|x| x.as_str()) {
+                state.db.cancel_cooldown(id);
+                cancelled = 1;
+            }
+        }
+        let _ = write_http(stream, 200, &json!({"ok":true,"cancelled":cancelled}).to_string()).await;
+        return Ok(());
+    }
     if method == "GET" && path.starts_with("/state") {
         let mut domains: Vec<Value> = Vec::new();
         for c in state.db.active_cooldowns() {
             if let Some(dom) = c.target_key.strip_prefix("domain:") {
-                domains.push(json!({"domain":dom,"until":c.until,"label":c.label}));
+                domains.push(json!({"id":c.id,"domain":dom,"until":c.until,"label":c.label}));
             } else if c.target_key == "category:entertainment" {
                 for d in ENTERTAINMENT_DOMAINS {
-                    domains.push(json!({"domain":d,"until":c.until,"label":c.label}));
+                    domains.push(json!({"id":c.id,"domain":d,"until":c.until,"label":c.label}));
                 }
             }
         }

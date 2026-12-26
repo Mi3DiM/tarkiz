@@ -111,7 +111,10 @@ pub async fn run_loop(state: Arc<Inner>) {
         let sample = sample.unwrap();
         let exe_key = format!("exe:{}", sample.exe_lower);
         let ignored = state.db.ignored_keys();
-        if categories::is_default_ignored_exe(&sample.exe_lower)
+        // Record secondary/system apps too (snapshot layers filter them from
+        // totals by default) so they appear in the tracking list and can be
+        // re-enabled. Only our own window and explicitly ignored apps skip.
+        if sample.exe_lower.contains("tarkiz")
             || (ignored.contains(&exe_key) && !categories::is_browser(&sample.exe_lower))
         {
             if let Some(cur) = current.take() {
