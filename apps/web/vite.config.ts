@@ -8,6 +8,7 @@ export default defineConfig({
   plugins: [react()],
   base: './',
   clearScreen: false,
-  server: { port: 5173, strictPort: true },
+  // Dedicated port: 5173 is commonly taken by other local Vite projects.
+  server: { port: 5317, strictPort: true },
   build: { target: 'es2022' },
 });

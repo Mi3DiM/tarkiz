@@ -5,7 +5,7 @@
   "identifier": "app.tarkiz.desktop",
   "build": {
     "beforeDevCommand": "npm run dev --prefix ../web",
-    "devUrl": "http://localhost:5173",
+    "devUrl": "http://localhost:5317",
     "beforeBuildCommand": "npm run build --prefix ../web",
     "frontendDist": "../../web/dist"
   },

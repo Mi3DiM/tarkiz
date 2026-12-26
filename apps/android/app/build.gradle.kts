@@ -3,6 +3,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+dependencies {
+    // WebViewAssetLoader serves the bundled web UI from a secure origin
+    // (https://appassets.androidplatform.net) instead of file:// (which
+    // Chromium CORS-blocks for scripts/styles).
+    implementation("androidx.webkit:webkit:1.12.1")
+}
+
 android {
     namespace = "app.tarkiz"
     compileSdk = 35
