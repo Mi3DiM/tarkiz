@@ -2,12 +2,39 @@ package app.tarkiz
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.Calendar
 
 /** Builds the exact Snapshot JSON shape the shared web UI expects. */
 object SnapshotBuilder {
+
+    private val iconCache = HashMap<String, String?>()
+
+    /** Real launcher icon as a PNG data URI (cached per package). */
+    @Synchronized
+    private fun iconDataUri(ctx: Context, pkg: String): String? {
+        if (iconCache.containsKey(pkg)) return iconCache[pkg]
+        val uri: String? = try {
+            val drawable = ctx.packageManager.getApplicationIcon(pkg)
+            val size = 96
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+            val baos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+            "data:image/png;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        } catch (e: Exception) {
+            null
+        }
+        iconCache[pkg] = uri
+        return uri
+    }
 
     private fun startOfDay(ms: Long): Long {
         val c = Calendar.getInstance()
@@ -58,7 +85,9 @@ object SnapshotBuilder {
             byCat[seg.category] = (byCat[seg.category] ?: 0L) + secs
             byDevice[seg.originDevice] = (byDevice[seg.originDevice] ?: 0L) + secs
             val a = byApp.getOrPut(seg.appKey) { Agg(seg.appName, seg.domain ?: seg.exe, seg.category) }
-            a.name = seg.appName; a.category = seg.category
+            // Official name derived at snapshot time (applies retroactively to synced segments)
+            a.name = seg.exe?.let { Categories.exePrettyName(it) } ?: seg.appName
+            a.category = seg.category
             if (a.detail == null) a.detail = seg.domain ?: seg.exe
             if (a.source.isEmpty()) a.source = Categories.sourceForKey(seg.appKey)
             a.seconds += secs
@@ -74,6 +103,10 @@ object SnapshotBuilder {
                 if (a.detail != null) put("detail", a.detail)
                 put("category", a.category); put("seconds", a.seconds); put("playingSeconds", a.playing)
                 put("icon", Categories.iconFor(key, a.name)); put("color", Categories.colorForKey(key)); put("source", a.source)
+                if (key.startsWith("pkg:")) {
+                    val uri = iconDataUri(ctx, key.removePrefix("pkg:"))
+                    if (uri != null) put("iconData", uri)
+                }
             })
         }
 
@@ -169,11 +202,12 @@ object SnapshotBuilder {
 
         // Known apps: from segments + ignored table + launcher apps
         val known = LinkedHashMap<String, Triple<String, String, Boolean>>()
-        for ((k, n, c) in db.distinctApps()) {
+        for ((k, storedName, c) in db.distinctApps()) {
             val isIgnored = ignored.contains(k) ||
                 (k.startsWith("pkg:") && Categories.isDefaultIgnored(k.removePrefix("pkg:"))) ||
                 (k.startsWith("exe:") && Categories.isDefaultIgnoredExe(k.removePrefix("exe:").lowercase()))
-            known[k] = Triple(n, c, isIgnored)
+            val displayName = if (k.startsWith("exe:")) Categories.exePrettyName(k.removePrefix("exe:")) else storedName
+            known[k] = Triple(displayName, c, isIgnored)
         }
         for ((k, n, c) in db.knownIgnored()) {
             if (!known.containsKey(k)) known[k] = Triple(n, c, true)
@@ -196,6 +230,10 @@ object SnapshotBuilder {
             knownArr.put(JSONObject().apply {
                 put("key", k); put("name", v.first); put("category", v.second); put("ignored", v.third)
                 put("icon", Categories.iconFor(k, v.first)); put("color", Categories.colorForKey(k))
+                if (k.startsWith("pkg:")) {
+                    val uri = iconDataUri(ctx, k.removePrefix("pkg:"))
+                    if (uri != null) put("iconData", uri)
+                }
             })
         }
 
@@ -219,7 +257,11 @@ object SnapshotBuilder {
                 put("key", l.key); put("name", l.name)
                 if (l.detail != null) put("detail", l.detail)
                 put("kind", l.kind); put("startedAt", l.startedAt); put("category", l.category)
-                put("icon", l.icon); put("color", l.color); put("deviceName", l.deviceName)
+                put("icon", l.icon); put("color", l.color); put("deviceName", l.deviceName); put("deviceKind", "android")
+                if (l.key.startsWith("pkg:")) {
+                    val uri = iconDataUri(ctx, l.key.removePrefix("pkg:"))
+                    if (uri != null) put("iconData", uri)
+                }
             }
         }
 

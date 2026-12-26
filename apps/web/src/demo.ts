@@ -41,6 +41,7 @@ export function demoSnapshot(now = Date.now()): Snapshot {
       icon: 'YT',
       color: '#e0713a',
       deviceName: 'PC — Bureau',
+      deviceKind: 'windows',
     },
     todayTotalSec: byApp.reduce((a, b) => a + b.seconds, 0),
     todayThisDeviceSec: 5400 + 1800 + 3240 + 660,

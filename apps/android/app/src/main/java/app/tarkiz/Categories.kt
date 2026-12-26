@@ -48,10 +48,13 @@ object Categories {
         ) return true
         val needles = listOf(
             "adhan", "adan", "athaan", "muezzin", "prayer", "salah", "muslimpro", "athkar",
-            "timer", "countdown", "stopwatch", "alarmclock", "clock",
+            "timer", "countdown", "stopwatch", "alarmclock", "clock", "calculator",
             "fileexplorer", "fileexplorer", "documentsui", "filemanager", "miui.fileexplorer",
-            "launcher", "home", "inputmethod", "systemui"
+            "launcher", "home", "inputmethod", "systemui",
+            // Settings / security center / package installer: secondary system utilities
+            "securitycenter", "packageinstaller"
         )
+        if (p == "com.android.settings" || p.startsWith("com.miui.securitycenter")) return true
         return needles.any { p.contains(it) }
     }
 
@@ -67,8 +70,43 @@ object Categories {
             "applicationframehost", "runtimebroker", "dwm.exe", "csrss", "fontdrvhost",
             "sihost", "taskhostw", "winlogon", "userinit", "ctfmon", "smartscreen",
             "securityhealth", "widgetservice", "widgets.exe",
+            "pickerhost", "systemsettings", "control.exe", "taskmgr", "regedit", "mmc.exe",
+            "msiexec", "trustedinstaller", "setup.exe", "install.exe", "consent.exe",
+            "credentialuibroker", "dllhost.exe", "wmiprvse",
         )
         return needles.any { exeLower.contains(it) }
+    }
+
+    /** Official display name for a Windows exe (mirrors categories.rs) — applied at snapshot time to synced segments. */
+    fun exePrettyName(exe: String): String {
+        val lower = exe.lowercase()
+        if (lower.contains("opencode")) return "OpenCode"
+        if (lower.contains("whatsapp")) return "WhatsApp"
+        return when (lower) {
+            "chrome.exe" -> "Google Chrome"
+            "doit.exe" -> "DoIt"
+            "msedge.exe" -> "Microsoft Edge"
+            "firefox.exe" -> "Firefox"
+            "brave.exe" -> "Brave"
+            "code.exe" -> "VS Code"
+            "devenv.exe" -> "Visual Studio"
+            "winword.exe" -> "Word"
+            "excel.exe" -> "Excel"
+            "powerpnt.exe" -> "PowerPoint"
+            "outlook.exe" -> "Outlook"
+            "spotify.exe" -> "Spotify"
+            "vlc.exe" -> "VLC"
+            "discord.exe" -> "Discord"
+            "telegram.exe" -> "Telegram"
+            "notion.exe" -> "Notion"
+            "obsidian.exe" -> "Obsidian"
+            else -> {
+                var stem = lower.removeSuffix(".exe")
+                if (stem.endsWith(".root")) stem = stem.dropLast(5)
+                if (stem.endsWith("-desktop")) stem = stem.dropLast(8)
+                stem.replaceFirstChar { it.uppercase() }
+            }
+        }
     }
 
     fun prettyName(ctx: Context, pkg: String): String {

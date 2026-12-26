@@ -9,6 +9,45 @@ type Tab = 'overview' | 'stats' | 'groups' | 'devices' | 'settings';
 const LANGS: Lang[] = ['ar', 'en', 'fr'];
 const CATS: Category[] = ['learning', 'work', 'entertainment', 'social', 'tools', 'other'];
 
+/** Real platform app icon when provided, otherwise a colored letter tile. */
+function AppIcon({ letter, color, iconData, pulse, mini }: { letter: string; color: string; iconData?: string | null; pulse?: boolean; mini?: boolean }) {
+  if (iconData) {
+    return <img className={`app-icon-img${mini ? ' mini' : ''}${pulse ? ' pulse' : ''}`} src={iconData} alt="" />;
+  }
+  return (
+    <span className={`app-icon${pulse ? ' pulse' : ''}${mini ? ' mini' : ''}`} style={{ background: color }}>
+      {letter}
+    </span>
+  );
+}
+
+/** Inline SVG device glyph: monitor (PC), phone, or globe (browser). */
+function DeviceIcon({ kind }: { kind?: string }) {
+  const common = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, className: 'device-icon', 'aria-hidden': true } as const;
+  if (kind === 'android') {
+    return (
+      <svg {...common}>
+        <rect x="7" y="2" width="10" height="20" rx="2" />
+        <line x1="10.5" y1="18.5" x2="13.5" y2="18.5" />
+      </svg>
+    );
+  }
+  if (kind === 'browser') {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </svg>
+  );
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('tarkiz.lang') as Lang) || 'ar');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('tarkiz.theme') as 'light' | 'dark') || 'light');
@@ -27,6 +66,12 @@ export default function App() {
   const t = useCallback((k: TKey) => DICTS[lang][k] ?? DICTS.ar[k] ?? k, [lang]);
   const catLabel = useCallback(
     (c: Category) => t(('cat' + c[0].toUpperCase() + c.slice(1)) as TKey),
+    [t],
+  );
+
+  const deviceLabel = useCallback(
+    (kind: string | undefined, fallbackName: string) =>
+      kind === 'windows' ? t('devicePC') : kind === 'android' ? t('devicePhone') : kind === 'browser' ? t('deviceBrowser') : fallbackName,
     [t],
   );
 
@@ -156,12 +201,14 @@ export default function App() {
         <div className="card-title">{t('liveNow')}</div>
         {s.live ? (
           <div className="live-row">
-            <span className="app-icon pulse" style={{ background: s.live.color }}>{s.live.icon}</span>
+            <AppIcon letter={s.live.icon} color={s.live.color} iconData={s.live.iconData} pulse />
             <div className="live-main">
               <div className="live-name">{s.live.name}</div>
               <div className="live-detail">
                 {s.live.kind === 'playing' ? t('playingNow') : s.live.kind === 'browsing' ? t('browsingNow') : s.live.kind === 'paused' ? t('pausedNow') : t('foregroundNow')}
-                {s.live.detail ? ` — ${s.live.detail}` : ''} · {s.live.deviceName}
+                {(s.live.kind === 'playing' || s.live.kind === 'browsing') && s.live.detail ? ` — ${s.live.detail}` : ''}
+                {' · '}
+                <DeviceIcon kind={s.live.deviceKind} /> {deviceLabel(s.live.deviceKind, s.live.deviceName)}
               </div>
             </div>
             <div className="live-timer">{fmtClock(liveElapsed)}</div>
@@ -196,9 +243,9 @@ export default function App() {
               <li key={a.key} className={selected.has(a.key) ? 'sel' : ''}>
                 <label className="app-row">
                   <input type="checkbox" checked={selected.has(a.key)} onChange={() => toggleSelect(a.key)} />
-                  <span className="app-icon" style={{ background: a.color }}>{a.icon}</span>
+                  <AppIcon letter={a.icon} color={a.color} iconData={a.iconData} />
                   <span className="app-meta">
-                    <span className="app-name">{a.name}{a.detail ? <small> · {a.detail}</small> : null}</span>
+                    <span className="app-name">{a.name}</span>
                     <span className="meter"><span style={{ width: `${(a.seconds / maxApp) * 100}%`, background: a.color }} /></span>
                   </span>
                   <span className="app-time">
@@ -268,7 +315,10 @@ export default function App() {
         <div className="card-title">{t('perDevice')}</div>
         {s.byDevice.map((d) => (
           <div key={d.deviceId} className="device-bar-row">
-            <span className="device-bar-name">{d.name}</span>
+            <span className="device-bar-name" title={d.name}>
+              <DeviceIcon kind={s.devices.find((x) => x.id === d.deviceId)?.kind} />
+              {deviceLabel(s.devices.find((x) => x.id === d.deviceId)?.kind, d.name)}
+            </span>
             <span className="meter grow"><span style={{ width: `${(d.seconds / maxDevice) * 100}%`, background: '#2e9e6b' }} /></span>
             <span className="device-bar-sec">{fmtDuration(d.seconds, lang)}</span>
           </div>
@@ -280,9 +330,9 @@ export default function App() {
           {s.byApp.slice(0, 10).map((a) => (
             <li key={a.key}>
               <div className="app-row static">
-                <span className="app-icon" style={{ background: a.color }}>{a.icon}</span>
+                <AppIcon letter={a.icon} color={a.color} iconData={a.iconData} />
                 <span className="app-meta">
-                  <span className="app-name">{a.name}{a.detail ? <small> · {a.detail}</small> : null}</span>
+                  <span className="app-name">{a.name}</span>
                   <span className="meter"><span style={{ width: `${(a.seconds / maxApp) * 100}%`, background: CATEGORY_COLORS[a.category] }} /></span>
                 </span>
                 <span className="app-time">{fmtDuration(a.seconds, lang)}<small>{catLabel(a.category)}</small></span>
@@ -392,7 +442,8 @@ export default function App() {
         {s.devices.map((d) => (
           <div key={d.id} className="device-row">
             <span className={`dot ${d.online ? 'on' : 'off'}`} />
-            <span className="device-row-name">{d.name}<small> · {d.kind}</small></span>
+            <DeviceIcon kind={d.kind} />
+            <span className="device-row-name">{deviceLabel(d.kind, d.name)}<small> · {d.name}</small></span>
             <span className="device-sync">
               {d.online ? t('online') : t('offline')} · {t('lastSync')}:{' '}
               {d.lastSyncAt ? new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(d.lastSyncAt)) : t('never')}
@@ -488,7 +539,7 @@ export default function App() {
         <p className="hint top">{t('ignoredDesc')}</p>
         {s.knownApps.map((a) => (
           <label key={a.key} className="switch-row compact">
-            <span><span className="app-icon mini" style={{ background: a.color }}>{a.icon}</span> {a.name} <small>({catLabel(a.category)})</small></span>
+            <span><AppIcon letter={a.icon} color={a.color} iconData={a.iconData} mini /> {a.name} <small>({catLabel(a.category)})</small></span>
             <span className="track-state">
               {a.ignored ? t('ignored') : t('tracked')}
               <input type="checkbox" checked={!a.ignored} onChange={(e) => void apply(bridge.setIgnored(a.key, !e.target.checked))} />
