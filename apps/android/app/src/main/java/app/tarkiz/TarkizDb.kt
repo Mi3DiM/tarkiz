@@ -323,6 +323,14 @@ class TarkizDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "tarkiz.
     }
 
     companion object {
+        @Volatile
+        private var INSTANCE: TarkizDb? = null
+
+        /** One helper/connection pool per process — sharing avoids cross-instance SQLite lock stalls. */
+        fun get(ctx: Context): TarkizDb = INSTANCE ?: synchronized(this) {
+            INSTANCE ?: TarkizDb(ctx.applicationContext).also { INSTANCE = it }
+        }
+
         fun newPairingCode(): String {
             var n = (System.currentTimeMillis() * 2654435761L) % 1_000_000L
             if (n < 0) n = -n

@@ -44,7 +44,7 @@ object Categories {
         if (p == "app.tarkiz") return true
         if (p == "android" || p.startsWith("com.android.systemui") ||
             p.startsWith("com.google.android.inputmethod") || p.startsWith("com.android.inputmethod") ||
-            p.contains("keyguard")
+            p.contains("keyguard") || p.contains("permissioncontroller")
         ) return true
         val needles = listOf(
             "adhan", "athaan", "muezzin", "prayer", "salah", "muslimpro", "athkar",

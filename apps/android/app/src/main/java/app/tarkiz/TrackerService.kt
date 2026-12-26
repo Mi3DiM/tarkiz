@@ -13,8 +13,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
-import android.os.Looper
 import android.os.PowerManager
 import java.net.ServerSocket
 
@@ -39,8 +39,10 @@ data class LiveInfo(
 class TrackerService : Service() {
 
     private lateinit var db: TarkizDb
-    private val handler = Handler(Looper.getMainLooper())
+    private var bgThread: HandlerThread? = null
+    private lateinit var bgHandler: Handler
     private var serverSocket: ServerSocket? = null
+    private var lastLoggedFg: String? = null
 
     private var currKey: String? = null
     private var currName: String = ""
@@ -50,21 +52,25 @@ class TrackerService : Service() {
 
     private val tickRunnable = object : Runnable {
         override fun run() {
-            try { tick() } catch (e: Exception) { }
-            handler.postDelayed(this, 5000)
+            try { tick() } catch (e: Exception) {
+                android.util.Log.w("TarkizTracker", "tick failed", e)
+            }
+            bgHandler.postDelayed(this, 5000)
         }
     }
 
     private val syncRunnable = object : Runnable {
         override fun run() {
             Thread { try { SyncClient.syncAll(db) } catch (e: Exception) { } }.start()
-            handler.postDelayed(this, 60_000)
+            bgHandler.postDelayed(this, 60_000)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        db = TarkizDb(this)
+        db = TarkizDb.get(this)
+        bgThread = HandlerThread("tarkiz-tracker").apply { start() }
+        bgHandler = Handler(bgThread!!.looper)
         createChannel()
         val notif = buildNotification()
         if (Build.VERSION.SDK_INT >= 34) {
@@ -74,8 +80,8 @@ class TrackerService : Service() {
         } else {
             startForeground(NOTIF_ID, notif)
         }
-        handler.post(tickRunnable)
-        handler.postDelayed(syncRunnable, 8000)
+        bgHandler.post(tickRunnable)
+        bgHandler.postDelayed(syncRunnable, 8000)
         serverSocket = SyncClient.startServer(db) { }
     }
 
@@ -86,8 +92,11 @@ class TrackerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        handler.removeCallbacks(tickRunnable)
-        handler.removeCallbacks(syncRunnable)
+        if (::bgHandler.isInitialized) {
+            bgHandler.removeCallbacks(tickRunnable)
+            bgHandler.removeCallbacks(syncRunnable)
+        }
+        bgThread?.quitSafely()
         try { serverSocket?.close() } catch (e: Exception) { }
         super.onDestroy()
     }
@@ -191,6 +200,10 @@ class TrackerService : Service() {
 
         val name = Categories.prettyName(this, pkg)
         val category = Categories.categoryForPackage(pkg)
+        if (pkg != lastLoggedFg) {
+            lastLoggedFg = pkg
+            android.util.Log.d("TarkizTracker", "fg=$pkg")
+        }
         if (currKey != key) {
             flushCurrent(now)
             currKey = key; currName = name; currCategory = category; currStarted = now
