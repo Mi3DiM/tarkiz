@@ -105,11 +105,19 @@ impl Db {
         );
         let _ = conn.execute(
             "INSERT OR IGNORE INTO ignored(app_key, app_name, category) VALUES
-             ('exe:adhan.exe','برنامج الأذان','tools'),
-             ('exe:explorer.exe','مستكشف الملفات','tools'),
-             ('exe:searchhost.exe','بحث Windows','tools'),
-             ('exe:clock.exe','الساعة/المؤقت','tools'),
-             ('exe:timer.exe','المؤقت','tools')",
+             ('exe:adhan.exe','Adhan','tools'),
+             ('exe:adan.exe','Adan','tools'),
+             ('exe:explorer.exe','File Explorer','tools'),
+             ('exe:searchhost.exe','Windows Search','tools'),
+             ('exe:clock.exe','Clock','tools'),
+             ('exe:timer.exe','Timer','tools'),
+             ('exe:systemsettings.exe','Settings','tools'),
+             ('exe:pickerhost.exe','File Picker','tools'),
+             ('exe:taskmgr.exe','Task Manager','tools'),
+             ('exe:calculatorapp.exe','Calculator','tools'),
+             ('exe:control.exe','Control Panel','tools'),
+             ('exe:regedit.exe','Registry Editor','tools'),
+             ('exe:msiexec.exe','Windows Installer','tools')",
             [],
         );
         drop(conn);
