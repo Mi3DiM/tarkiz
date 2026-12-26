@@ -34,6 +34,10 @@ object SnapshotBuilder {
                 val pkg = s.appKey.removePrefix("pkg:")
                 if (Categories.isDefaultIgnored(pkg)) return@filter false
             }
+            // Segments synced from the desktop carry exe names — apply the
+            // same default-exclusion list the desktop itself uses (e.g. adan.exe).
+            val exe = s.exe
+            if (exe != null && Categories.isDefaultIgnoredExe(exe.lowercase())) return@filter false
             true
         }
         val today = segments.filter { it.endedAt >= todayStart }
@@ -166,7 +170,9 @@ object SnapshotBuilder {
         // Known apps: from segments + ignored table + launcher apps
         val known = LinkedHashMap<String, Triple<String, String, Boolean>>()
         for ((k, n, c) in db.distinctApps()) {
-            val isIgnored = ignored.contains(k) || (k.startsWith("pkg:") && Categories.isDefaultIgnored(k.removePrefix("pkg:")))
+            val isIgnored = ignored.contains(k) ||
+                (k.startsWith("pkg:") && Categories.isDefaultIgnored(k.removePrefix("pkg:"))) ||
+                (k.startsWith("exe:") && Categories.isDefaultIgnoredExe(k.removePrefix("exe:").lowercase()))
             known[k] = Triple(n, c, isIgnored)
         }
         for ((k, n, c) in db.knownIgnored()) {

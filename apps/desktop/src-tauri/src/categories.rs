@@ -161,7 +161,7 @@ pub fn pretty_exe_name(exe: &str) -> String {
 /// and Windows shell components. Users can re-enable any of them in Settings.
 pub fn is_default_ignored_exe(exe_lower: &str) -> bool {
     const SUBSTRINGS: &[&str] = &[
-        "tarkiz", "adhan", "athaan", "muezzin", "prayer", "salah", "muslimpro", "athkar", "timer", "countdown",
+        "tarkiz", "adhan", "adan.exe", "athaan", "muezzin", "prayer", "salah", "muslimpro", "athkar", "timer", "countdown",
         "explorer.exe", "searchhost", "searchapp", "startmenuexperiencehost", "shellexperiencehost",
         "textinputhost", "lockapp", "applicationframehost", "runtimebroker", "dwm.exe", "csrss",
         "fontdrvhost", "sihost", "taskhostw", "winlogon", "userinit", "ctfmon", "smartscreen",
@@ -225,6 +225,7 @@ mod tests {
     #[test]
     fn adhan_and_explorer_ignored_by_default() {
         assert!(is_default_ignored_exe("adhan.exe"));
+        assert!(is_default_ignored_exe("adan.exe"));
         assert!(is_default_ignored_exe("explorer.exe"));
         assert!(is_default_ignored_exe("searchhost.exe"));
         assert!(!is_default_ignored_exe("code.exe"));
