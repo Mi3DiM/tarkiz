@@ -1,5 +1,6 @@
 mod categories;
 mod db;
+mod icons;
 mod lan;
 mod state;
 mod tracker;
@@ -72,6 +73,7 @@ fn build_snapshot(state: &Inner) -> Value {
         seconds: i64,
         playing: i64,
         source: String,
+        exe: Option<String>,
     }
     let mut by_app: HashMap<String, Agg> = HashMap::new();
     let mut by_cat: HashMap<String, i64> = HashMap::new();
@@ -91,10 +93,19 @@ fn build_snapshot(state: &Inner) -> Value {
         *by_cat.entry(seg.category.clone()).or_default() += secs;
         *by_device.entry(seg.origin_device.clone()).or_default() += secs;
         let e = by_app.entry(seg.app_key.clone()).or_default();
-        e.name = seg.app_name.clone();
+        // Display name is derived from the exe name at snapshot time, so
+        // official-name improvements apply retroactively to old segments.
+        e.name = seg
+            .exe
+            .as_deref()
+            .map(categories::pretty_exe_name)
+            .unwrap_or_else(|| seg.app_name.clone());
         e.category = seg.category.clone();
         if e.detail.is_none() {
             e.detail = seg.domain.clone().or_else(|| seg.exe.clone());
+        }
+        if e.exe.is_none() {
+            e.exe = seg.exe.clone();
         }
         if e.source.is_empty() {
             e.source = if seg.app_key.starts_with("domain:") {
@@ -121,6 +132,7 @@ fn build_snapshot(state: &Inner) -> Value {
                 "seconds": a.seconds,
                 "playingSeconds": a.playing,
                 "icon": categories::icon_for(k, &a.name),
+                "iconData": a.exe.as_deref().and_then(icons::icon_data_uri_for_exe),
                 "color": categories::color_for_key(k),
                 "source": a.source,
             })
@@ -259,14 +271,20 @@ fn build_snapshot(state: &Inner) -> Value {
     let known_apps: Vec<Value> = known_keys
         .into_iter()
         .map(|k| {
-            let (n, c) = known_map.get(&k).cloned().unwrap_or_default();
+            let (stored_name, c) = known_map.get(&k).cloned().unwrap_or_default();
+            let n = k
+                .strip_prefix("exe:")
+                .map(categories::pretty_exe_name)
+                .unwrap_or(stored_name);
             let is_ignored = ignored.contains(&k)
                 || k.strip_prefix("exe:")
                     .map(|e| categories::is_default_ignored_exe(&e.to_lowercase()))
                     .unwrap_or(false);
             json!({
                 "key":k,"name":n,"category":c,"ignored":is_ignored,
-                "icon":categories::icon_for(&k,&n),"color":categories::color_for_key(&k),
+                "icon":categories::icon_for(&k,&n),
+                "iconData": k.strip_prefix("exe:").and_then(icons::icon_data_uri_for_exe),
+                "color":categories::color_for_key(&k),
             })
         })
         .collect();
@@ -290,7 +308,8 @@ fn build_snapshot(state: &Inner) -> Value {
         json!({
             "key":l.key,"name":l.name,"detail":l.detail,"kind":l.kind,
             "startedAt":l.started_at,"category":l.category,"icon":l.icon,
-            "color":l.color,"deviceName":state.db.device_name(),
+            "iconData": l.key.strip_prefix("exe:").and_then(icons::icon_data_uri_for_exe),
+            "color":l.color,"deviceName":state.db.device_name(),"deviceKind":"windows",
         })
     }));
 

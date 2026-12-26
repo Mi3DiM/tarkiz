@@ -117,7 +117,7 @@ pub fn category_for_exe(exe_lower: &str) -> Category {
         | "obsidian.exe" | "figma.exe" | "sublime_text.exe" | "photoshop.exe" | "illustrator.exe" => Category::Work,
         "spotify.exe" | "vlc.exe" | "steam.exe" | "netflix.exe" | "youtube.exe" | "ytmusic.exe" | "kodi.exe"
         | "mpv.exe" | "wmplayer.exe" => Category::Entertainment,
-        "whatsapp.exe" | "telegram.exe" | "discord.exe" | "skype.exe" | "signal.exe" => Category::Social,
+        "whatsapp.exe" | "whatsapp.root.exe" | "telegram.exe" | "discord.exe" | "skype.exe" | "signal.exe" => Category::Social,
         "calculator.exe" | "clock.exe" | "mspaint.exe" | "wordpad.exe" | "snippingtool.exe" => Category::Tools,
         _ => {
             if is_browser(exe_lower) {
@@ -132,8 +132,17 @@ pub fn category_for_exe(exe_lower: &str) -> Category {
 }
 
 pub fn pretty_exe_name(exe: &str) -> String {
-    match exe.to_lowercase().as_str() {
-        "chrome.exe" => "Chrome".into(),
+    let lower = exe.to_lowercase();
+    // Official/branded names that generic capitalization gets wrong.
+    if lower.contains("opencode") {
+        return "OpenCode".into();
+    }
+    if lower.contains("whatsapp") {
+        return "WhatsApp".into();
+    }
+    match lower.as_str() {
+        "chrome.exe" => "Google Chrome".into(),
+        "doit.exe" => "DoIt".into(),
         "msedge.exe" => "Microsoft Edge".into(),
         "firefox.exe" => "Firefox".into(),
         "brave.exe" => "Brave".into(),
@@ -151,7 +160,16 @@ pub fn pretty_exe_name(exe: &str) -> String {
         "notion.exe" => "Notion".into(),
         "obsidian.exe" => "Obsidian".into(),
         _ => {
-            let stem = exe.trim_end_matches(".exe");
+            // Generic cleanup: strip ".exe", ".root" (UWP full-trust stubs
+            // like WhatsApp.Root.exe) and a trailing "-desktop", then
+            // capitalize the first letter only ("zoom" -> "Zoom").
+            let mut stem = lower.strip_suffix(".exe").unwrap_or(&lower).to_string();
+            if let Some(s) = stem.strip_suffix(".root") {
+                stem = s.to_string();
+            }
+            if let Some(s) = stem.strip_suffix("-desktop") {
+                stem = s.to_string();
+            }
             stem.chars().next().map(|c| c.to_uppercase().collect::<String>() + &stem[c.len_utf8()..]).unwrap_or_else(|| exe.to_string())
         }
     }
@@ -160,12 +178,19 @@ pub fn pretty_exe_name(exe: &str) -> String {
 /// Apps that are excluded by default: prayer/Adhan, timers/clocks, file manager,
 /// and Windows shell components. Users can re-enable any of them in Settings.
 pub fn is_default_ignored_exe(exe_lower: &str) -> bool {
+    // Secondary/system utilities (instrumental, short-burst, goal-directed
+    // use — not distraction): excluded from tracking by default, but the user
+    // can re-enable any of them in Settings. See docs/SECONDARY-APPS.md.
     const SUBSTRINGS: &[&str] = &[
         "tarkiz", "adhan", "adan.exe", "athaan", "muezzin", "prayer", "salah", "muslimpro", "athkar", "timer", "countdown",
         "explorer.exe", "searchhost", "searchapp", "startmenuexperiencehost", "shellexperiencehost",
         "textinputhost", "lockapp", "applicationframehost", "runtimebroker", "dwm.exe", "csrss",
         "fontdrvhost", "sihost", "taskhostw", "winlogon", "userinit", "ctfmon", "smartscreen",
         "securityhealth", "microsoftstart", "widgetservice", "widgets.exe",
+        // Settings / control / diagnostics / installers / pickers
+        "pickerhost", "systemsettings", "control.exe", "taskmgr", "regedit", "mmc.exe",
+        "msiexec", "trustedinstaller", "setup.exe", "install.exe", "consent.exe",
+        "credentialuibroker", "dllhost.exe", "wmiprvse",
     ];
     SUBSTRINGS.iter().any(|s| exe_lower.contains(s))
 }
@@ -230,6 +255,22 @@ mod tests {
         assert!(is_default_ignored_exe("searchhost.exe"));
         assert!(!is_default_ignored_exe("code.exe"));
         assert!(!is_default_ignored_exe("chrome.exe"));
+    }
+
+    #[test]
+    fn official_names() {
+        assert_eq!(pretty_exe_name("opencode-desktop.exe"), "OpenCode");
+        assert_eq!(pretty_exe_name("WhatsApp.Root.exe"), "WhatsApp");
+        assert_eq!(pretty_exe_name("doit.exe"), "DoIt");
+        assert_eq!(pretty_exe_name("chrome.exe"), "Google Chrome");
+        assert_eq!(pretty_exe_name("zoom.exe"), "Zoom");
+    }
+
+    #[test]
+    fn secondary_utilities_ignored() {
+        for exe in ["pickerhost.exe", "systemsettings.exe", "taskmgr.exe", "msiexec.exe", "vscodeusersetup.exe", "uninstall.exe"] {
+            assert!(is_default_ignored_exe(exe), "{exe} should be secondary");
+        }
     }
 
     #[test]

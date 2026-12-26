@@ -11,6 +11,8 @@ export interface AppUsage {
   seconds: number;
   playingSeconds: number;
   icon: string;
+  /** Real platform app icon as a data URI (PNG), when the platform provides one. */
+  iconData?: string | null;
   color: string;
   source: 'desktop' | 'android' | 'extension';
 }
@@ -21,6 +23,7 @@ export interface KnownApp {
   category: Category;
   ignored: boolean;
   icon: string;
+  iconData?: string | null;
   color: string;
 }
 
@@ -32,8 +35,10 @@ export interface LiveNow {
   startedAt: number; // epoch ms
   category: Category;
   icon: string;
+  iconData?: string | null;
   color: string;
   deviceName: string;
+  deviceKind?: 'windows' | 'android' | 'browser';
 }
 
 export interface DeviceInfo {
